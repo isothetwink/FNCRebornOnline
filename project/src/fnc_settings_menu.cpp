@@ -19,27 +19,16 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
 #include <mutex>
-#include <regex>
-#include <sstream>
 #include <string>
+
+#include "fnc_config.h"
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
 #include <rex/ppc/func.h>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 
 extern "C" {
@@ -126,45 +115,12 @@ int CurrentIndex(const Row& r) {
   return r.def;
 }
 
-std::filesystem::path TomlPath() {
-#ifdef _WIN32
-  wchar_t buf[MAX_PATH];
-  DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-  return std::filesystem::path(std::wstring(buf, n)).parent_path() / "FNCReborn.toml";
-#else
-  return "FNCReborn.toml";
-#endif
-}
-
-// Rewrites (or appends) one `key = value` line in FNCReborn.toml, keeping everything else.
-void SaveToToml(const char* key, const std::string& value, bool is_string) {
-  auto path = TomlPath();
-  std::string text;
-  {
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    text = ss.str();
-  }
-  std::string val = is_string ? "\"" + value + "\"" : value;
-  std::regex re(std::string("(^|\\n)[ \\t]*") + key + "[ \\t]*=[^\\r\\n]*");
-  std::string line = std::string(key) + " = " + val;
-  if (std::regex_search(text, re)) {
-    text = std::regex_replace(text, re, "$1" + line, std::regex_constants::format_first_only);
-  } else {
-    if (!text.empty() && text.back() != '\n') text += "\n";
-    text += line + "\n";
-  }
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  out << text;
-}
-
 void Apply(const Row& r, int index) {
   if (index < 0 || index >= r.count) return;
   const char* v = r.values[index];
   bool ok = rex::cvar::SetFlagByName(r.cvar, v);
   bool is_string = std::string(r.cvar) == "swap_post_effect";
-  SaveToToml(r.cvar, v, is_string);
+  fnc_config::Save(r.cvar, v, is_string);
   REXLOG_INFO("[FNC-MENU] {} = {} (set {}, saved to FNCReborn.toml{})", r.cvar, v, ok ? "ok" : "FAILED",
               r.restart ? ", takes effect after restart" : "");
 }

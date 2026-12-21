@@ -410,7 +410,7 @@ pub fn download(r: &Reporter, url: &str, dest: &Path, sha256: Option<&str>) -> R
         }
     }
     Err(last_err.context(format!(
-        "Downloading {url} failed. Check your internet connection and press Install again; \
+        "Downloading {url} failed. Check your internet connection and run Setup again; \
          the part already downloaded is kept."
     )))
 }

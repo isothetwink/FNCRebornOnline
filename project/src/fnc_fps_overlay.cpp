@@ -1,4 +1,5 @@
-// F1 FPS counter: just the number in the top-left corner, nothing else.
+// FPS counter: just the number in the top-left corner, nothing else. Turned on
+// and off in the options menu (F1 / hold Start), saved as fnc_show_fps.
 // F11: toggle windowed / fullscreen.
 // FPS = the game's own frame swaps per second (counted in rexgpu-xenos.dll),
 // averaged over half a second, so it shows what the game is really doing.
@@ -10,6 +11,7 @@
 #include <memory>
 
 #include <imgui.h>
+#include <rex/cvar.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/window.h>
@@ -23,6 +25,8 @@
 #endif
 #include <windows.h>
 #endif
+
+REXCVAR_DEFINE_BOOL(fnc_show_fps, false, "Game", "Show the FPS counter in the top-left corner");
 
 namespace fnc_fps {
 namespace {
@@ -82,17 +86,24 @@ class FpsOverlay : public rex::ui::ImGuiDialog {
 };
 
 std::unique_ptr<FpsOverlay> g_overlay;
+rex::ui::ImGuiDrawer* g_drawer = nullptr;
 
 }  // namespace
 
+// UI thread (the options menu draws there too).
+void SetVisible(bool on) {
+  if (on && !g_overlay && g_drawer) {
+    g_overlay = std::make_unique<FpsOverlay>(g_drawer);
+  } else if (!on) {
+    g_overlay.reset();
+  }
+}
+
+bool IsVisible() { return g_overlay != nullptr; }
+
 void Install(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window) {
-  rex::ui::RegisterBind("bind_fps_counter", "F1", "Toggle FPS counter", [drawer] {
-    if (g_overlay) {
-      g_overlay.reset();
-    } else {
-      g_overlay = std::make_unique<FpsOverlay>(drawer);
-    }
-  });
+  g_drawer = drawer;
+  SetVisible(REXCVAR_GET(fnc_show_fps));
   rex::ui::RegisterBind("bind_fullscreen", "F11", "Toggle windowed / fullscreen", [window] {
     if (window) {
       window->SetFullscreen(!window->IsFullscreen());

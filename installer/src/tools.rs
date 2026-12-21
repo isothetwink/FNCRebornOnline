@@ -43,6 +43,14 @@ pub fn root_for(install_dir: &Path) -> PathBuf {
     install_dir.join("build").join("toolchain")
 }
 
+/// The Microsoft libraries are there, so their license was accepted before.
+pub fn licensed(install_dir: &Path) -> bool {
+    root_for(install_dir).read_dir().is_ok_and(|rd| {
+        rd.flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("winsysroot-"))
+    })
+}
+
 /// The files of LLVM the build uses (the rest is 2 GB of tools like clangd,
 /// lldb and clang-tidy).
 fn llvm_keep(rel: &Path) -> bool {
@@ -158,7 +166,7 @@ fn find_git(r: &Reporter) -> Result<PathBuf> {
         platform::which("git").ok_or_else(|| {
             anyhow::anyhow!(
                 "Git was not found. Install it with your package manager (for example \
-                 'sudo apt install git' or 'sudo pacman -S git') and press Install again."
+                 'sudo apt install git' or 'sudo pacman -S git') and run Setup again."
             )
         })
     }
@@ -180,7 +188,7 @@ fn ensure_winsysroot(r: &Reporter, xwin: &Path, accept_license: bool) -> Result<
     if !accept_license {
         bail!(
             "The Microsoft C++ headers and libraries come under Microsoft's Visual Studio license \
-             ({}). Tick the box to accept it and press Install again.",
+             ({}). Tick the box to accept it and run Setup again.",
             config::MS_LICENSE_URL
         );
     }

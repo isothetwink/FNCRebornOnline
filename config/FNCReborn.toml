@@ -1,11 +1,15 @@
 # FNC Reborn settings. Setup copies this file to dist\FNCReborn.toml once and
-# never overwrites it, so your changes are kept. The in-game Settings > DISPLAY
-# tab changes some of these for you.
+# never overwrites it, so your changes are kept. The options menu (F1, or hold
+# Start on the controller) and the in-game Settings > DISPLAY tab change some of
+# these for you.
 
 gpu_plugin = "xenos"
 gpu_backend = "d3d12"
 log_level = "info"
 log_file = "FNCReborn.log"
+
+# F1 > Extras > Unlock All. Reopen the selection screen after changing it.
+fnc_unlock_all = false
 
 # Frame rate cap: 30 (original), 60, 120 or 144.
 fnc_frame_rate = 60
@@ -13,6 +17,7 @@ vsync = false
 fullscreen = true          # F11 switches between fullscreen and window
 resolution_scale = 1       # 1 = 720p, 2 = 1440p internal resolution
 swap_post_effect = "fxaa"
+fnc_show_fps = false       # FPS counter in the top-left corner
 
 # Graphics fixes Fight Night needs (leave these alone).
 gpu_allow_invalid_fetch_constants = true
@@ -46,3 +51,16 @@ fnc_fp_forward = 0.35
 fnc_fp_up = 0.05
 fnc_fp_aim_drop = 0.4
 fnc_fp_smooth = 0.5
+
+# LAN play: the game's Xbox LIVE menus find and join games hosted by other PCs
+# on your local network (no Microsoft or EA service is used). Host a game from
+# Xbox LIVE on one PC; search from Xbox LIVE on the other.
+fnc_lan_play = true
+fnc_lan_name = ""           # your name for other players; empty = profile name
+fnc_lan_address = ""        # this PC's address to give out; empty = picked automatically
+fnc_lan_peers = ""          # extra addresses to search, comma separated (VPN LANs)
+fnc_lan_discovery_port = 14350  # UDP to find games and the EA stand-in, TCP to reach it
+# Which PC runs the stand-in for EA's online service for the whole network:
+# "auto" uses one already running and otherwise runs it here, "this_pc" always
+# runs it here, "other_pc" only uses one found on the network or in fnc_lan_peers.
+fnc_lan_ea_server = "auto"

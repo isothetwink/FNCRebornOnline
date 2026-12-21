@@ -348,6 +348,40 @@ void SamplerMain() {
   }
 }
 
+// Stack dump for a game that hangs: every thread's call stack, innermost first.
+void DumpStacks(const std::wstring& path) {
+  FILE* f = _wfopen(path.c_str(), L"w");
+  if (!f) return;
+  const DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+  uintptr_t frames[kMaxFrames];
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+  THREADENTRY32 te{};
+  te.dwSize = sizeof(te);
+  if (snap != INVALID_HANDLE_VALUE && Thread32First(snap, &te)) {
+    do {
+      if (te.th32OwnerProcessID != pid || te.th32ThreadID == self) continue;
+      HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION, FALSE,
+                            te.th32ThreadID);
+      if (!h) continue;
+      int n = 0;
+      if (SuspendThread(h) != DWORD(-1)) {
+        CONTEXT ctx{};
+        ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+        if (GetThreadContext(h, &ctx)) n = SafeUnwind(ctx, frames);
+        ResumeThread(h);
+      }
+      std::fprintf(f, "thread %lu %s\n", te.th32ThreadID, ThreadName(h).c_str());
+      for (int i = 0; i < n; ++i) {
+        if (uint32_t g = GuestOf(frames[i])) std::fprintf(f, "  sub_%08X\n", g);
+        else std::fprintf(f, "  %s\n", ModuleOf(frames[i]).c_str());
+      }
+      CloseHandle(h);
+    } while (Thread32Next(snap, &te));
+  }
+  if (snap != INVALID_HANDLE_VALUE) CloseHandle(snap);
+  std::fclose(f);
+}
+
 }  // namespace
 #endif
 
@@ -361,6 +395,17 @@ void Start(const void* func_mappings) {
   SetUnhandledExceptionFilter(CrashFilter);
   REXLOG_INFO("[FNC-CRASH] crash reports go to FNCReborn_crash.txt ({} game functions indexed)",
               g_fns.size());
+  // A file named "dump_stacks" next to FNCReborn.exe: every thread's call stack
+  // goes to FNCReborn_stacks.txt (and the file is removed), for a game that hangs.
+  std::thread([trigger = dir / "dump_stacks", out = (dir / "FNCReborn_stacks.txt").wstring()] {
+    for (;;) {
+      Sleep(1000);
+      std::error_code e;
+      if (!std::filesystem::exists(trigger, e)) continue;
+      std::filesystem::remove(trigger, e);
+      DumpStacks(out);
+    }
+  }).detach();
   std::error_code ec;
   if (!std::filesystem::exists(dir / "profile_on", ec)) return;
   std::thread(SamplerMain).detach();

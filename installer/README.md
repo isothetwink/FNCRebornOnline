@@ -15,8 +15,11 @@ What it does:
    by Setup itself. Nothing is installed system-wide, and Visual Studio is not
    needed. Portable Git is downloaded when Git is missing, and the Visual C++
    runtime is installed when it is missing. Setup stops early when the drive
-   has less than 12 GB free.
-2. Downloads this repository (a shallow git clone) or updates it.
+   has too little free space for what is still missing.
+2. Unpacks the project's source, which is inside the exe (`build.rs` packs it,
+   `src/source.rs` unpacks it). Only files that differ are written, and setup
+   scripts from earlier versions are removed. A git work folder is built as it
+   is and never written over.
 3. Extracts the disc image, or copies a folder with the game files, to
    `dist/game`.
 4. Builds the ReXGlue SDK with `patches/rexglue-sdk.patch`, recompiles
@@ -25,13 +28,14 @@ What it does:
 5. Adds the DISPLAY tab to the game's Settings screen in the player's own
    `fe.big` (`src/display_tab.rs`; the original is kept as `fe.big.orig`), and
    creates shortcuts.
+6. Adds the title update and DLC packages the player picked, and builds the
+   Title Update 2 version when its package is there (`src/tu2.rs`).
 
 ## Command line
 
 ```
-FNCReborn-Setup --cli --dir <folder> [--iso <file> | --game-dir <folder>]
-                --accept-license [--update] [--force] [--no-shortcut]
-FNCReborn-Setup --display-tab <fe.big>
+FNCReborn-Setup --cli --dir <folder> [--game <.iso, default.xex or folder>]
+                [--add <package>]... --accept-license [--no-shortcut]
 FNCReborn-Setup --sdk-only <source folder> --accept-license
 ```
 
@@ -39,8 +43,12 @@ FNCReborn-Setup --sdk-only <source folder> --accept-license
 
 ```
 cd installer
+cargo test --release
 cargo build --release
 ```
+
+Rebuild it after changing anything in `project`, `config` or `patches`: the exe
+carries that source.
 
 CI builds the program and attaches `FNCReborn-Setup.exe` to every published
 release (`.github/workflows/setup-app.yml`).

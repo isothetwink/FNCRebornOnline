@@ -1,7 +1,7 @@
 # Third-party notices
 
 This repository does not bundle any third-party code or binaries. During the
-build, `scripts/setup.ps1` downloads the ReXGlue SDK and its dependencies (git
+build, FNCReborn-Setup downloads the ReXGlue SDK and its dependencies (git
 submodules) and compiles them on your machine. The resulting files in `build`
 and `dist` are covered by the licenses below. If you redistribute any built
 files, you are responsible for complying with them.
@@ -72,7 +72,7 @@ project's full license text is in its folder there.
 | SPIRV-Tools, SPIRV-Headers, Vulkan-Headers, Vulkan-Loader | Apache-2.0 |
 | Catch2, utfcpp | BSL-1.0 |
 
-The list reflects the SDK version pinned in `scripts/setup.ps1`; the SDK's own
+The list reflects the SDK version pinned in `config/sdk_commit.txt`; the SDK's own
 repository is authoritative.
 
 ## Game data

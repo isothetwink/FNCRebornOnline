@@ -1,4 +1,4 @@
-//! Install / update: get the source, the game files, build the ReXGlue SDK,
+//! Install / update: unpack the source, the game files, build the ReXGlue SDK,
 //! recompile default.xex and build the game, then put everything in dist.
 //! Every step is skipped when its inputs have not changed, so pressing
 //! Install again after a failure (or an update) only redoes what is needed.
@@ -8,7 +8,9 @@ use crate::display_tab;
 use crate::fsx;
 use crate::platform::{self, EXE};
 use crate::report::{Reporter, capture, ninja_progress, run};
+use crate::source;
 use crate::tools::{self, Toolchain};
+use crate::tu2;
 use anyhow::{Context, Result, bail};
 use sha1::{Digest, Sha1};
 use std::fs;
@@ -23,26 +25,34 @@ pub enum GameSource {
     Folder(PathBuf),
 }
 
+impl GameSource {
+    /// What the player picked: a disc image, default.xex, or the folder it is in.
+    pub fn from_path(p: PathBuf) -> Self {
+        let is_xex = p
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("default.xex"));
+        match p.parent() {
+            Some(d) if is_xex => GameSource::Folder(d.to_path_buf()),
+            _ if p.is_dir() => GameSource::Folder(p),
+            _ => GameSource::Iso(p),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Options {
     pub dir: PathBuf,
     pub game: GameSource,
-    pub update: bool,
+    /// Title update and DLC packages to add.
+    pub packages: Vec<PathBuf>,
     pub desktop_shortcut: bool,
     /// Start menu / application menu entries and remembering the folder.
     pub integrate: bool,
     pub accept_license: bool,
-    /// Rebuild even when the source is unchanged.
-    pub force: bool,
-    /// Download / update the source from GitHub (off: build the source already
-    /// in the folder, for testing local changes).
-    pub fetch_source: bool,
 }
 
 pub fn is_install_folder(d: &Path) -> bool {
-    d.join("scripts").join("setup.ps1").is_file()
-        || d.join("setup.bat").is_file()
-        || d.join("project").join("CMakeLists.txt").is_file()
+    d.join("project").join("CMakeLists.txt").is_file()
 }
 
 fn has_other_files(d: &Path) -> bool {
@@ -50,7 +60,7 @@ fn has_other_files(d: &Path) -> bool {
         .map(|rd| {
             rd.flatten().any(|e| {
                 let n = e.file_name().to_string_lossy().to_lowercase();
-                n != "setup-installer.log" && n != ".download"
+                n != "fncreborn-setup.exe" && n != "build"
             })
         })
         .unwrap_or(false)
@@ -65,6 +75,9 @@ struct Stamps(PathBuf);
 impl Stamps {
     fn done(&self, name: &str, key: &str) -> bool {
         fsx::read_text(&self.0.join(name)).as_deref() == Some(key)
+    }
+    fn exists(&self, name: &str) -> bool {
+        self.0.join(name).exists()
     }
     fn mark(&self, name: &str, key: &str) -> Result<()> {
         fsx::write_text(&self.0.join(name), key)
@@ -83,15 +96,7 @@ pub fn validate(o: &Options) -> Result<()> {
             platform::default_install_dir().display()
         );
     }
-    if o.update && !is_install_folder(dir) {
-        bail!(
-            "That folder is not an FNC Reborn folder. Choose the folder that contains the dist folder."
-        );
-    }
-    if !o.fetch_source && !is_install_folder(dir) {
-        bail!("--no-download needs a folder that already has the FNC Reborn source in it.");
-    }
-    if !o.update && dir.exists() && !is_install_folder(dir) && has_other_files(dir) {
+    if dir.exists() && !is_install_folder(dir) && has_other_files(dir) {
         bail!("The install folder already contains other files. Choose an empty or new folder.");
     }
     let game_there = dir.join("dist").join("game").join("default.xex").is_file();
@@ -104,20 +109,59 @@ pub fn validate(o: &Options) -> Result<()> {
              and the databigs folder."
         ),
         GameSource::None if !game_there => {
+            bail!("Choose your Fight Night Champion disc image (.iso) or default.xex first.")
+        }
+        GameSource::Folder(p) if !p.join("databigs").is_dir() => {
             bail!(
-                "Choose your Fight Night Champion disc image (.iso) or the folder with your game files first."
+                "There is no databigs folder next to that default.xex. Choose your complete game folder."
             )
         }
         _ => {}
     }
+    for p in &o.packages {
+        tu2::identify(p)?;
+    }
+    for exe in [DISC_EXE, TU2_EXE] {
+        let p = dir.join("dist").join(exe);
+        if p.exists() && fs::OpenOptions::new().write(true).open(&p).is_err() {
+            bail!("FNC Reborn is running. Close the game first.");
+        }
+    }
     Ok(())
+}
+
+pub const DISC_EXE: &str = "FNCReborn.exe";
+pub const TU2_EXE: &str = "FNCReborn-TU2.exe";
+
+/// The exe to play: with Title Update 2 when it was built.
+pub fn game_exe(dir: &Path) -> PathBuf {
+    let dist = dir.join("dist");
+    let tu2 = dist.join(TU2_EXE);
+    if tu2.exists() {
+        tu2
+    } else {
+        dist.join(DISC_EXE)
+    }
+}
+
+/// Room for what isn't there yet: an update needs very little.
+fn space_needed_gb(dir: &Path) -> u64 {
+    let mut need = config::BUILD_GB;
+    if !tools::licensed(dir) {
+        need += config::TOOLS_GB;
+    }
+    if !dir.join("dist/game/default.xex").is_file() {
+        need += config::GAME_GB;
+    }
+    need
 }
 
 /// Returns a summary line for the end.
 pub fn run_all(r: &Reporter, o: &Options) -> Result<String> {
     let dir = o.dir.clone();
     fs::create_dir_all(&dir).with_context(|| format!("could not create {}", dir.display()))?;
-    r.open_log(&dir.join("setup-installer.log"));
+    fs::create_dir_all(dir.join("build"))?;
+    r.open_log(&dir.join("build").join("setup.log"));
     r.log(format!(
         "FNC Reborn Setup {} - install folder {}",
         config::APP_VERSION,
@@ -125,19 +169,13 @@ pub fn run_all(r: &Reporter, o: &Options) -> Result<String> {
     ));
     if let Some(free) = platform::free_gb(&dir) {
         r.log(format!("Free space on the install drive: {free} GB"));
-        if free < config::MIN_FREE_GB {
+        let need = space_needed_gb(&dir);
+        if free < need {
             bail!(
-                "Not enough free space on the drive of {}: {free} GB free. Setup needs about {} GB \
-                 (build tools and the build). Free some space, or choose a folder on another drive.",
-                dir.display(),
-                config::NEEDED_FREE_GB
+                "Not enough free space on the drive of {}: {free} GB free, and this needs about {need} GB. \
+                 Free some space, or choose a folder on another drive.",
+                dir.display()
             );
-        }
-        if free < config::NEEDED_FREE_GB {
-            r.log(format!(
-                "Warning: only {free} GB free; a first build needs about {} GB.",
-                config::NEEDED_FREE_GB
-            ));
         }
     }
     r.progress(None);
@@ -150,25 +188,13 @@ pub fn run_all(r: &Reporter, o: &Options) -> Result<String> {
         platform::ensure_vc_runtime(r, &downloads)?;
     }
 
-    let updated = if o.fetch_source {
-        get_source(r, &tc, &dir)?
-    } else {
-        r.log("Building the source already in the folder (--no-download).");
-        true
-    };
-    let dist = dir.join("dist");
-    let build = dir.join("build");
-    let ready = dist.join("FNCReborn.exe").exists();
-    let stamps = Stamps(build.join("stamps"));
-    let toolchain_current = stamps.done("toolchain", config::TOOLCHAIN_ID);
-    if !updated && ready && toolchain_current && !o.force && o.game == GameSource::None {
-        finish(r, o, &dir);
-        return Ok("FNC Reborn is already up to date.".into());
-    }
+    let update = dir.join("dist").join(DISC_EXE).exists();
+    source::unpack(r, &tc, &dir)?;
+    tu2::add_packages(r, &dir, &o.packages)?;
     build_game(r, &tc, o, &dir)?;
     finish(r, o, &dir);
-    Ok(if o.update {
-        "FNC Reborn is updated."
+    Ok(if update {
+        "FNC Reborn is up to date."
     } else {
         "FNC Reborn is installed."
     }
@@ -217,111 +243,16 @@ fn finish(r: &Reporter, o: &Options, dir: &Path) {
     r.progress(Some(1.0));
 }
 
-/// Returns true when the source changed (new install or new patches).
-fn get_source(r: &Reporter, tc: &Toolchain, dir: &Path) -> Result<bool> {
-    let git = |args: &[&str]| {
-        let mut c = tc.env.command(&tc.git);
-        c.arg("-C").arg(dir).args(args);
-        c
-    };
-    if is_install_folder(dir) {
-        r.status("Downloading the latest FNC Reborn update");
-        let is_repo = dir.join(".git").is_dir();
-        let before = if is_repo {
-            capture(&mut git(&["rev-parse", "HEAD"])).unwrap_or_default()
-        } else {
-            String::new()
-        };
-        if !is_repo {
-            run(
-                r,
-                git(&["init", "-q"]),
-                "Preparing the folder for updates (git init)",
-                |_| {},
-            )?;
-        }
-        run(
-            r,
-            git(&["fetch", "--depth", "1", config::REPO_URL, config::BRANCH]),
-            "Downloading the update",
-            |_| {},
-        )
-        .context("Check your internet connection.")?;
-        let _ = capture(&mut git(&["config", "core.autocrlf", "false"]));
-        let after = capture(&mut git(&["rev-parse", "FETCH_HEAD"])).unwrap_or_default();
-        if is_repo && !after.is_empty() && after == before {
-            r.log(format!(
-                "Source code is already the latest version ({}).",
-                short(&after)
-            ));
-            return Ok(false);
-        }
-        run(
-            r,
-            git(&["checkout", "-f", "-B", config::BRANCH, "FETCH_HEAD"]),
-            "Applying the update",
-            |_| {},
-        )?;
-        let _ = capture(&mut git(&["remote", "remove", "origin"]));
-        let _ = capture(&mut git(&["remote", "add", "origin", config::REPO_URL]));
-        r.log(format!(
-            "Updated {} -> {}",
-            if before.is_empty() {
-                "download".into()
-            } else {
-                short(&before)
-            },
-            short(&after)
-        ));
-        return Ok(true);
-    }
-    r.status("Downloading the FNC Reborn source code");
-    let tmp = dir.join(".download");
-    fsx::remove_dir(&tmp)?;
-    let mut c = tc.env.command(&tc.git);
-    c.args([
-        "clone",
-        "-c",
-        "core.autocrlf=false",
-        "--depth",
-        "1",
-        "--branch",
-        config::BRANCH,
-        config::REPO_URL,
-    ])
-    .arg(&tmp);
-    run(r, c, "Downloading the source code", |_| {}).context("Check your internet connection.")?;
-    for e in fs::read_dir(&tmp)? {
-        let e = e?;
-        fs::rename(e.path(), dir.join(e.file_name()))?;
-    }
-    fsx::remove_dir(&tmp)?;
-    Ok(true)
-}
-
 fn short(sha: &str) -> String {
     sha.chars().take(7).collect()
 }
 
-/// The SDK commit the downloaded source wants (config/sdk_commit.txt, or the
-/// line in scripts/setup.ps1).
-pub fn sdk_commit(root: &Path) -> String {
-    if let Some(c) = fsx::read_text(&root.join("config").join("sdk_commit.txt"))
-        && c.len() == 40
-    {
-        return c;
-    }
-    if let Ok(s) = fs::read_to_string(root.join("scripts").join("setup.ps1")) {
-        for l in s.lines() {
-            if let Some(rest) = l.trim().strip_prefix("$SdkCommit = \"")
-                && let Some(c) = rest.split('"').next()
-                && c.len() == 40
-            {
-                return c.to_string();
-            }
-        }
-    }
-    config::SDK_COMMIT_FALLBACK.to_string()
+/// The SDK commit the source wants.
+pub fn sdk_commit(root: &Path) -> Result<String> {
+    let f = root.join("config").join("sdk_commit.txt");
+    fsx::read_text(&f)
+        .filter(|c| c.len() == 40)
+        .with_context(|| format!("{} is missing or damaged", f.display()))
 }
 
 fn jobs() -> u64 {
@@ -339,7 +270,6 @@ fn build_game(r: &Reporter, tc: &Toolchain, o: &Options, root: &Path) -> Result<
     let sdk_src = build.join("rexglue-sdk");
     let sdk_install = build.join("sdk");
     let game_build = build.join("game");
-    let generated = build.join("generated");
     fs::create_dir_all(&build)?;
     fs::create_dir_all(&dist)?;
     let stamps = Stamps(build.join("stamps"));
@@ -360,6 +290,8 @@ fn build_game(r: &Reporter, tc: &Toolchain, o: &Options, root: &Path) -> Result<
         fsx::remove_dir(&build.join("host"))?;
         stamps.clear("sdk");
         stamps.clear("codegen");
+        fsx::remove_dir(&build.join("tu2").join("build").join("game"))?;
+        stamps.clear("codegen-tu2");
         stamps.mark("toolchain", config::TOOLCHAIN_ID)?;
     }
 
@@ -376,45 +308,27 @@ fn build_game(r: &Reporter, tc: &Toolchain, o: &Options, root: &Path) -> Result<
     // ---- ReXGlue SDK
     let sdk_key = build_sdk(r, tc, root, &stamps, &sdk_src, &sdk_install, &jobs)?;
 
-    // ---- recompile default.xex
-    let manifest = root.join("config").join("fnc_manifest.toml");
-    let codegen_key = format!("{sdk_key} {}", sha1_file(&manifest)?);
-    if !stamps.done("codegen", &codegen_key) {
-        let rexglue = host_rexglue(r, tc, &sdk_src, &sdk_install, &build, &jobs)?;
-        r.status("Recompiling default.xex (PowerPC -> C++)");
-        let mut c = tc.env.command(&rexglue);
-        c.arg("codegen")
-            .arg(&manifest)
-            .arg("--ignore-stamp")
-            .current_dir(root);
-        run(r, c, "Recompiling default.xex", |_| {})?;
-        stamps.mark("codegen", &codegen_key)?;
-    } else {
-        r.log("Recompiled code already generated - skipping.");
-    }
-
-    // ---- the game
-    r.status("Building FNC Reborn (compiles ~70,000 functions; 15-60 minutes)");
-    let mut c = tc.env.command(&tc.cmake);
-    c.arg("-S")
-        .arg(root.join("project"))
-        .arg("-B")
-        .arg(&game_build)
-        .args(["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]);
-    c.args(common_cmake_args(tc));
-    c.arg(format!("-DFNC_GENERATED_DIR={}", cm(&generated)));
-    c.arg(format!("-DFNC_CPU_LEVEL={cpu}"));
-    c.env("REXSDK", &sdk_install);
-    run(r, c, "Configuring the game build", |_| {})?;
-    let mut c = tc.env.command(&tc.cmake);
-    c.arg("--build").arg(&game_build).args(["-j", &jobs]);
-    c.env("REXSDK", &sdk_install);
-    run(r, c, "Building the game", |l| progress_line(r, l))?;
+    // ---- the disc version
+    let key = format!(
+        "{sdk_key} {}",
+        sha1_file(&root.join("config").join("fnc_manifest.toml"))?
+    );
+    let rexglue = host_rexglue(r, tc, &sdk_src, &sdk_install, &build, &jobs)?;
+    let b = Builder {
+        r,
+        tc,
+        stamps: &stamps,
+        rexglue: &rexglue,
+        sdk_install: &sdk_install,
+        jobs: &jobs,
+        cpu,
+    };
+    b.build(root, "codegen", &key, "the game")?;
 
     // ---- dist
     r.status("Copying the game to dist");
     copy_to_dist(root, &game_build, &sdk_install, &dist).context(
-        "Could not copy the game to dist. If FNC Reborn is running, close it and press Install again",
+        "Could not copy the game to dist. If FNC Reborn is running, close it and run Setup again",
     )?;
 
     // ---- Settings > DISPLAY tab, in the player's own fe.big
@@ -429,10 +343,81 @@ fn build_game(r: &Reporter, tc: &Toolchain, o: &Options, root: &Path) -> Result<
         )),
     }
 
-    if !dist.join("FNCReborn.exe").exists() {
-        bail!("The build finished but dist/FNCReborn.exe is missing.");
+    fsx::require(&dist.join(DISC_EXE), "The build finished but the game")?;
+
+    // ---- Title Update 2, when the player has it
+    let Some(package) = tu2::package(root) else {
+        return Ok(());
+    };
+    if xex != config::KNOWN_XEX_SHA1 {
+        r.log("Title Update 2 is for another disc version - skipping.");
+        return Ok(());
     }
+    let t = tu2::prepare(r, root, &package)?;
+    let key = format!(
+        "{sdk_key} {}",
+        sha1_file(&t.join("config").join("fnc_manifest.toml"))?
+    );
+    // Built by the script this step replaces, from the same manifest.
+    if !stamps.exists("codegen-tu2") && t.join("build/game/FNCReborn.exe").exists() {
+        stamps.mark("codegen-tu2", &key)?;
+    }
+    b.build(&t, "codegen-tu2", &key, "Title Update 2")?;
+    fs::copy(t.join("build/game/FNCReborn.exe"), dist.join(TU2_EXE))
+        .context("Could not copy the Title Update 2 game to dist")?;
     Ok(())
+}
+
+/// Recompiles and compiles one version of the game (the disc's or TU2's).
+struct Builder<'a> {
+    r: &'a Reporter,
+    tc: &'a Toolchain,
+    stamps: &'a Stamps,
+    rexglue: &'a Path,
+    sdk_install: &'a Path,
+    jobs: &'a str,
+    cpu: &'a str,
+}
+
+impl Builder<'_> {
+    /// `root` has config/fnc_manifest.toml and project in it; the results go
+    /// to its build folder.
+    fn build(&self, root: &Path, stamp: &str, key: &str, what: &str) -> Result<()> {
+        let (r, tc) = (self.r, self.tc);
+        let generated = root.join("build").join("generated");
+        let game_build = root.join("build").join("game");
+        if !self.stamps.done(stamp, key) || !generated.join("sources.cmake").exists() {
+            r.status(format!("Recompiling {what} (PowerPC -> C++)"));
+            let mut c = tc.env.command(self.rexglue);
+            c.arg("codegen")
+                .arg(root.join("config").join("fnc_manifest.toml"))
+                .arg("--ignore-stamp")
+                .current_dir(root);
+            run(r, c, "Recompiling default.xex", |_| {})?;
+            self.stamps.mark(stamp, key)?;
+        } else {
+            r.log("Recompiled code already generated - skipping.");
+        }
+
+        r.status(format!(
+            "Building {what} (a first build takes 15-60 minutes)"
+        ));
+        let mut c = tc.env.command(&tc.cmake);
+        c.arg("-S")
+            .arg(root.join("project"))
+            .arg("-B")
+            .arg(&game_build)
+            .args(["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]);
+        c.args(common_cmake_args(tc));
+        c.arg(format!("-DFNC_GENERATED_DIR={}", cm(&generated)));
+        c.arg(format!("-DFNC_CPU_LEVEL={}", self.cpu));
+        c.env("REXSDK", cm(self.sdk_install));
+        run(r, c, "Configuring the game build", |_| {})?;
+        let mut c = tc.env.command(&tc.cmake);
+        c.arg("--build").arg(&game_build).args(["-j", self.jobs]);
+        c.env("REXSDK", cm(self.sdk_install));
+        run(r, c, "Building the game", |l| progress_line(r, l))
+    }
 }
 
 fn build_sdk(
@@ -444,7 +429,7 @@ fn build_sdk(
     sdk_install: &Path,
     jobs: &str,
 ) -> Result<String> {
-    let commit = sdk_commit(root);
+    let commit = sdk_commit(root)?;
     let patch = root.join("patches").join("rexglue-sdk.patch");
     let sdk_key = format!("{commit} {} {}", sha1_file(&patch)?, config::TOOLCHAIN_ID);
     if stamps.done("sdk", &sdk_key) {
@@ -626,7 +611,7 @@ fn prepare_sdk_source(
     } else if capture(&mut git(&["apply", "--reverse", "--check", &patch_s])).is_some() {
         r.log("Patch already applied.");
     } else {
-        bail!("The SDK patch does not apply. Delete the build folder and press Install again.");
+        bail!("The SDK patch does not apply. Delete the build folder and run Setup again.");
     }
     Ok(())
 }
@@ -720,7 +705,7 @@ fn host_rexglue(
 
 const LINUX_DEPS: &str = "Building programs for this PC needs the C++ standard library headers. Install them \
     (Debian/Ubuntu: sudo apt install build-essential, Fedora: sudo dnf install gcc-c++, Arch: sudo pacman -S \
-    base-devel) and press Install again";
+    base-devel) and run Setup again";
 
 fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
     for e in fs::read_dir(dir).ok()?.flatten() {

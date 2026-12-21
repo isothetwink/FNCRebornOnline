@@ -211,7 +211,7 @@ fn powershell(r: &Reporter, script: &str) -> Result<i32> {
 /// Start menu / desktop shortcuts on Windows; an application-menu entry on Linux.
 pub fn create_shortcuts(r: &Reporter, dir: &Path, desktop: bool, setup_copy: Option<&Path>) {
     let dist = dir.join("dist");
-    let target = dist.join("FNCReborn.exe");
+    let target = crate::pipeline::game_exe(dir);
     #[cfg(windows)]
     {
         let mut s = String::from(
@@ -228,7 +228,8 @@ pub fn create_shortcuts(r: &Reporter, dir: &Path, desktop: bool, setup_copy: Opt
         );
         if let Some(setup) = setup_copy {
             s += &format!(
-                "L (Join-Path $menu 'Update FNC Reborn.lnk') {} {} 'Get the latest FNC Reborn update' '--update'\n",
+                "Remove-Item -ErrorAction SilentlyContinue (Join-Path $menu 'Update FNC Reborn.lnk')\n\
+                 L (Join-Path $menu 'FNC Reborn Setup.lnk') {} {} 'Repair FNC Reborn, or add the title update and DLC' ''\n",
                 ps_quote(setup),
                 ps_quote(dir)
             );
@@ -280,7 +281,7 @@ pub fn create_shortcuts(r: &Reporter, dir: &Path, desktop: bool, setup_copy: Opt
         }
         if let Some(setup) = setup_copy {
             let t = format!(
-                "[Desktop Entry]\nType=Application\nName=Update FNC Reborn\nExec=\"{}\" --update\nPath={}\nCategories=Game;\nTerminal=false\n",
+                "[Desktop Entry]\nType=Application\nName=FNC Reborn Setup\nExec=\"{}\"\nPath={}\nCategories=Game;\nTerminal=false\n",
                 setup.display(),
                 dir.display()
             );
@@ -336,28 +337,16 @@ pub fn ensure_vc_runtime(r: &Reporter, downloads: &Path) -> Result<()> {
     match code {
         0 | 3010 | 1638 | 1641 => Ok(()),
         1223 => bail!(
-            "Installing the Visual C++ runtime needs administrator permission. Press Install again and allow it."
+            "Installing the Visual C++ runtime needs administrator permission. Run Setup again and allow it."
         ),
         c => bail!("Installing the Visual C++ runtime failed (exit code {c})."),
-    }
-}
-
-/// Opens a folder, file or web page with the system's default program.
-pub fn open(target: &str) {
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("explorer").arg(target).spawn();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(target).spawn();
     }
 }
 
 /// Starts the game (through umu-run / wine on Linux).
 pub fn launch_game(dir: &Path) -> Result<()> {
     let dist = dir.join("dist");
-    let exe = dist.join("FNCReborn.exe");
+    let exe = crate::pipeline::game_exe(dir);
     #[cfg(windows)]
     {
         std::process::Command::new(&exe)

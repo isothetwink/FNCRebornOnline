@@ -4,6 +4,7 @@ use crate::config;
 use crate::pipeline::{self, GameSource, Options};
 use crate::platform;
 use crate::report::{Event, Reporter};
+use crate::tu2;
 use eframe::egui::{self, Color32, RichText};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -11,24 +12,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-#[derive(PartialEq, Clone, Copy)]
-enum Mode {
-    Install,
-    Update,
-}
-
-#[derive(PartialEq, Clone, Copy)]
-enum SourceKind {
-    Iso,
-    Folder,
-}
-
 pub struct SetupApp {
-    mode: Mode,
-    source_kind: SourceKind,
+    /// The player's disc image or default.xex.
     source: String,
+    /// Title update and DLC packages to add.
+    packages: Vec<PathBuf>,
     dir: String,
-    desktop: bool,
+    /// The Microsoft libraries are there, so their license was accepted.
+    licensed: bool,
     accept: bool,
     running: bool,
     cancel: Arc<AtomicBool>,
@@ -42,26 +33,13 @@ pub struct SetupApp {
 }
 
 impl SetupApp {
-    pub fn new(update: bool, dir: Option<PathBuf>) -> Self {
-        let dir = dir
-            .or_else(here_install_dir)
-            .unwrap_or_else(platform::default_install_dir);
-        let existing = pipeline::is_install_folder(&dir);
-        let licensed = crate::tools::root_for(&dir).read_dir().map(|rd| {
-            rd.flatten()
-                .any(|e| e.file_name().to_string_lossy().starts_with("winsysroot-"))
-        });
-        Self {
-            mode: if update || existing {
-                Mode::Update
-            } else {
-                Mode::Install
-            },
-            source_kind: SourceKind::Iso,
+    pub fn new(dropped: Vec<PathBuf>) -> Self {
+        let mut app = Self {
             source: String::new(),
-            dir: dir.to_string_lossy().into_owned(),
-            desktop: true,
-            accept: licensed.unwrap_or(false),
+            packages: Vec::new(),
+            dir: String::new(),
+            licensed: false,
+            accept: false,
             running: false,
             cancel: Arc::new(AtomicBool::new(false)),
             rx: None,
@@ -71,36 +49,55 @@ impl SetupApp {
             result: None,
             show_log: false,
             error: None,
+        };
+        app.set_dir(here_install_dir().unwrap_or_else(platform::default_install_dir));
+        for p in dropped {
+            app.add_file(p);
+        }
+        app
+    }
+
+    fn dir(&self) -> PathBuf {
+        PathBuf::from(self.dir.trim().trim_matches('"'))
+    }
+
+    fn set_dir(&mut self, dir: PathBuf) {
+        self.dir = dir.to_string_lossy().into_owned();
+        self.licensed = crate::tools::licensed(&dir);
+    }
+
+    /// A file or folder the player picked or dropped: the game, or a package.
+    fn add_file(&mut self, p: PathBuf) {
+        if p.is_file() && tu2::identify(&p).is_ok() {
+            if !self.packages.contains(&p) {
+                self.packages.push(p);
+            }
+        } else {
+            self.source = p.to_string_lossy().into_owned();
         }
     }
 
     fn options(&self) -> Options {
-        let src = self.source.trim().trim_matches('"').to_string();
-        let game = if src.is_empty() {
-            GameSource::None
-        } else {
-            match self.source_kind {
-                SourceKind::Iso => GameSource::Iso(PathBuf::from(src)),
-                SourceKind::Folder => GameSource::Folder(PathBuf::from(src)),
-            }
-        };
+        let src = self.source.trim().trim_matches('"');
         Options {
-            dir: PathBuf::from(self.dir.trim().trim_matches('"')),
-            game,
-            update: self.mode == Mode::Update,
-            desktop_shortcut: self.desktop,
+            dir: self.dir(),
+            game: if src.is_empty() {
+                GameSource::None
+            } else {
+                GameSource::from_path(PathBuf::from(src))
+            },
+            packages: self.packages.clone(),
+            desktop_shortcut: true,
             integrate: true,
-            accept_license: self.accept,
-            force: false,
-            fetch_source: true,
+            accept_license: self.licensed || self.accept,
         }
     }
 
     fn start(&mut self, ctx: &egui::Context) {
-        let mut o = self.options();
-        // "Install" into a folder that already has FNC Reborn = update it.
-        if o.update || pipeline::is_install_folder(&o.dir) {
-            o.update = pipeline::is_install_folder(&o.dir);
+        let o = self.options();
+        if !o.accept_license {
+            self.error = Some("Tick the box to accept Microsoft's license terms first.".into());
+            return;
         }
         if let Err(e) = pipeline::validate(&o) {
             self.error = Some(e.to_string());
@@ -130,7 +127,7 @@ impl SetupApp {
 
     fn pump(&mut self) {
         let Some(rx) = &self.rx else { return };
-        while let Ok(e) = rx.try_recv() {
+        for e in rx.try_iter().collect::<Vec<_>>() {
             match e {
                 Event::Log(l) => {
                     self.log.push_back(l);
@@ -142,6 +139,11 @@ impl SetupApp {
                 Event::Progress(p) => self.progress = p,
                 Event::Finished(r) => {
                     self.running = false;
+                    if r.is_ok() {
+                        self.packages.clear();
+                        self.source.clear();
+                        self.set_dir(self.dir());
+                    }
                     match &r {
                         Ok(s) => self.status = s.clone(),
                         Err(e) if e.contains("Cancelled") => self.status = "Cancelled.".into(),
@@ -175,123 +177,130 @@ impl eframe::App for SetupApp {
         if self.running {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if !self.running {
+            for f in ctx.input(|i| i.raw.dropped_files.clone()) {
+                if let Some(p) = f.path {
+                    self.add_file(p);
+                }
+            }
+        }
+        let dir = self.dir();
+        let installed = pipeline::game_exe(&dir).exists();
+        let has_game = dir.join("dist/game/default.xex").is_file();
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.add_space(6.0);
             ui.heading(RichText::new("FNC Reborn").size(26.0).strong());
             ui.label(
-                RichText::new(
-                    "Builds the game on this PC from your own copy of Fight Night Champion. Nothing from the game is \
-                     downloaded. Updates only rebuild what changed.",
-                )
+                RichText::new(if installed {
+                    "FNC Reborn is in the folder below. Update it to this version; your saves and settings are kept."
+                } else {
+                    "Builds the game on this PC from your own copy of Fight Night Champion."
+                })
                 .weak(),
             );
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             ui.add_enabled_ui(!self.running, |ui| {
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.mode, Mode::Install, "Install");
-                    ui.radio_value(&mut self.mode, Mode::Update, "Update an existing install");
-                });
-                ui.add_space(8.0);
+                if !has_game {
+                    ui.label("Your Fight Night Champion (Xbox 360): the .iso, or default.xex in your game folder");
+                    ui.horizontal(|ui| {
+                        let w = ui.available_width() - 90.0;
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.source)
+                                .hint_text("Browse, or drop it on this window")
+                                .desired_width(w),
+                        );
+                        if ui.button("Browse...").clicked()
+                            && let Some(p) = rfd::FileDialog::new()
+                                .set_title("Select your Fight Night Champion .iso, or default.xex")
+                                .add_filter("Disc image or default.xex", &["iso", "xex"])
+                                .pick_file()
+                        {
+                            self.source = p.to_string_lossy().into_owned();
+                        }
+                    });
+                    ui.add_space(10.0);
+                }
 
-                let folder_label = if self.mode == Mode::Update {
-                    "Your FNC Reborn folder (the one with the dist folder):"
-                } else {
-                    "Install folder:"
-                };
-                ui.label(folder_label);
+                ui.label("FNC Reborn folder");
                 ui.horizontal(|ui| {
                     let w = ui.available_width() - 90.0;
-                    ui.add(egui::TextEdit::singleline(&mut self.dir).desired_width(w));
+                    if ui.add(egui::TextEdit::singleline(&mut self.dir).desired_width(w)).changed() {
+                        let typed = self.dir.clone();
+                        self.set_dir(self.dir());
+                        self.dir = typed;
+                    }
                     if ui.button("Browse...").clicked()
                         && let Some(d) = rfd::FileDialog::new().set_title("Choose the FNC Reborn folder").pick_folder()
                     {
-                        let d = if self.mode == Mode::Install && !pipeline::is_install_folder(&d) && !is_empty_dir(&d) {
-                            d.join("FNCReborn")
-                        } else {
+                        self.set_dir(if pipeline::is_install_folder(&d) || is_empty_dir(&d) {
                             d
-                        };
-                        if pipeline::is_install_folder(&d) {
-                            self.mode = Mode::Update;
-                        }
-                        self.dir = d.to_string_lossy().into_owned();
+                        } else {
+                            d.join("FNCReborn")
+                        });
                     }
                 });
-                ui.add_space(8.0);
+                ui.add_space(10.0);
 
-                let game_there = PathBuf::from(self.dir.trim()).join("dist").join("game").join("default.xex").is_file();
-                ui.label(if game_there {
-                    "Your game files (already there; only needed to replace them):"
-                } else {
-                    "Your Fight Night Champion (Xbox 360) game:"
-                });
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.source_kind, SourceKind::Iso, "Disc image (.iso)");
-                    ui.radio_value(&mut self.source_kind, SourceKind::Folder, "Folder with the game files");
-                });
-                ui.horizontal(|ui| {
-                    let w = ui.available_width() - 90.0;
-                    let hint = match self.source_kind {
-                        SourceKind::Iso => "Fight Night Champion .iso file",
-                        SourceKind::Folder => "Folder that contains default.xex and databigs",
-                    };
-                    ui.add(egui::TextEdit::singleline(&mut self.source).hint_text(hint).desired_width(w));
-                    if ui.button("Browse...").clicked() {
-                        let picked = match self.source_kind {
-                            SourceKind::Iso => rfd::FileDialog::new()
-                                .set_title("Select your Fight Night Champion disc image")
-                                .add_filter("Disc image", &["iso", "ISO"])
-                                .pick_file(),
-                            SourceKind::Folder => rfd::FileDialog::new()
-                                .set_title("Select the folder with default.xex")
-                                .pick_folder(),
-                        };
-                        if let Some(p) = picked {
-                            self.source = p.to_string_lossy().into_owned();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Add title update or DLC...").clicked()
+                        && let Some(files) = rfd::FileDialog::new()
+                            .set_title("Select your Title Update 2 and DLC packages")
+                            .pick_files()
+                    {
+                        self.error = None;
+                        for p in files {
+                            match tu2::identify(&p) {
+                                Ok(_) => self.add_file(p),
+                                Err(e) => self.error = Some(e.to_string()),
+                            }
                         }
                     }
-                });
-                ui.add_space(8.0);
-                ui.checkbox(
-                    &mut self.desktop,
-                    if cfg!(windows) { "Desktop shortcut" } else { "Add to the application menu" },
-                );
-                ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut self.accept, "");
-                    ui.label("I accept the");
-                    ui.hyperlink_to("Microsoft Visual Studio license terms", config::MS_LICENSE_URL);
                     ui.label(
-                        "for the C++ headers and libraries Setup downloads (about 600 MB, no Visual Studio is installed).",
+                        RichText::new(match self.packages.len() {
+                            0 => "Optional: your own Xbox 360 package files.".to_string(),
+                            n => format!("{n} to add"),
+                        })
+                        .weak(),
                     );
                 });
+                if !self.licensed {
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut self.accept, "I accept the");
+                        ui.hyperlink_to("Microsoft Visual Studio license terms", config::MS_LICENSE_URL);
+                        ui.label("for the C++ libraries Setup downloads.");
+                    });
+                    ui.label(
+                        RichText::new("Needs about 15 GB free and downloads 2.5 GB. The first build takes 15-60 minutes.")
+                            .weak(),
+                    );
+                }
             });
 
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             if let Some(e) = &self.error {
                 ui.colored_label(Color32::from_rgb(230, 110, 90), e);
                 ui.add_space(6.0);
             }
             ui.horizontal(|ui| {
+                let big = |t: &str| egui::Button::new(RichText::new(t).strong()).min_size([110.0, 30.0].into());
                 if self.running {
-                    if ui.button("Cancel").clicked() {
+                    if ui.add(big("Cancel")).clicked() {
                         self.cancel.store(true, Ordering::Relaxed);
                         self.status = "Cancelling...".into();
                     }
                 } else {
-                    let label = if self.mode == Mode::Update { "Update" } else { "Install" };
-                    if ui.add(egui::Button::new(RichText::new(label).strong()).min_size([110.0, 30.0].into())).clicked() {
+                    if ui.add(big(if installed { "Update" } else { "Install" })).clicked() {
                         self.start(&ctx);
                     }
-                    if matches!(self.result, Some(Ok(_))) && ui.add(egui::Button::new("Play").min_size([90.0, 30.0].into())).clicked() {
-                        match platform::launch_game(&PathBuf::from(self.dir.trim())) {
+                    if installed && ui.add(big("Play")).clicked() {
+                        match platform::launch_game(&dir) {
                             Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                             Err(e) => self.error = Some(e.to_string()),
                         }
                     }
                 }
                 ui.toggle_value(&mut self.show_log, "Details");
-                if ui.small_button("Project page").clicked() {
-                    platform::open(config::REPO_PAGE);
-                }
             });
             ui.add_space(6.0);
             if self.running || self.result.is_some() {
@@ -309,7 +318,7 @@ impl eframe::App for SetupApp {
                     ui.label(
                         RichText::new(
                             "Fix the problem and press the button again; finished steps are skipped. \
-                             The full log is setup-installer.log in the install folder.",
+                             The full log is build\\setup.log in the FNC Reborn folder.",
                         )
                         .weak(),
                     );

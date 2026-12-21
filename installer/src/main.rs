@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! FNC Reborn Setup: installs and updates FNC Reborn. Downloads a portable
-//! build toolchain (no Visual Studio), builds the game from the player's own
-//! disc, and keeps it up to date.
+//! FNC Reborn Setup: the one program that installs, updates and repairs FNC
+//! Reborn. It carries the project's source, downloads a portable build
+//! toolchain (no Visual Studio) and builds the game from the player's own disc.
 #![windows_subsystem = "windows"]
 
 mod config;
@@ -11,7 +11,9 @@ mod gui;
 mod pipeline;
 mod platform;
 mod report;
+mod source;
 mod tools;
+mod tu2;
 
 use pipeline::{GameSource, Options};
 use report::Reporter;
@@ -22,119 +24,48 @@ use std::sync::atomic::AtomicBool;
 const HELP: &str = "FNC Reborn Setup
 
 Without options the setup window opens. Command line use:
-  FNCReborn-Setup --cli --dir <folder> [--iso <file> | --game-dir <folder>]
-                  --accept-license [--update] [--force] [--no-shortcut]
+  FNCReborn-Setup --cli --dir <folder> [--game <.iso, default.xex or folder>]
+                  [--add <package>]... --accept-license [--no-shortcut]
 
-  --dir <folder>       install folder (or the existing FNC Reborn folder)
-  --iso <file>         your Fight Night Champion (Xbox 360) disc image
-  --game-dir <folder>  a folder with your game files (default.xex, databigs)
+  --dir <folder>       install folder (a new one, or your FNC Reborn folder)
+  --game <path>        your Fight Night Champion (Xbox 360) disc image, or the
+                       folder with your game files (default.xex, databigs)
+  --add <package>      your Title Update 2 or a DLC package (can be repeated)
   --accept-license     accept the Microsoft Visual Studio license terms for the
                        C++ headers and libraries that are downloaded
-  --update             update an existing install (default when --dir is one)
-  --force              rebuild even when nothing changed
-  --no-download        build the source already in --dir instead of
-                       downloading it (for testing local changes)
   --no-shortcut        no desktop shortcut
   --no-integration     no shortcuts or menu entries at all, and the folder is
                        not remembered (for test builds)
-  --display-tab <file> only add the Settings > DISPLAY tab to this fe.big
   --sdk-only <src>     only build the toolchain, the SDK and the recompiler
                        for a source folder (for CI; no game files needed)";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let has = |f: &str| {
-        args.iter()
-            .any(|a| a.eq_ignore_ascii_case(f) || a.eq_ignore_ascii_case(&f.replace("--", "/")))
+    let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
+    let values = |f: &str| -> Vec<PathBuf> {
+        args.windows(2)
+            .filter(|w| w[0].eq_ignore_ascii_case(f))
+            .map(|w| std::path::absolute(&w[1]).unwrap_or_else(|_| PathBuf::from(&w[1])))
+            .collect()
     };
-    let value = |f: &str| {
-        args.iter()
-            .position(|a| a.eq_ignore_ascii_case(f))
-            .and_then(|i| args.get(i + 1))
-            .map(PathBuf::from)
-    };
-    let cli =
-        has("--cli") || has("--help") || has("-h") || has("--display-tab") || has("--sdk-only");
-    if cli {
+    let value = |f: &str| values(f).into_iter().next();
+    if has("--cli") || has("--help") || has("-h") || has("--sdk-only") {
         platform::attach_console();
-    }
-    if has("--help") || has("-h") {
-        println!("{HELP}");
-        return;
-    }
-    if let Some(fe) = value("--display-tab") {
-        match display_tab::patch_fe_big(&fe) {
-            Ok(true) => println!("Added the DISPLAY tab to {}", fe.display()),
-            Ok(false) => println!("{} already has the DISPLAY tab.", fe.display()),
-            Err(e) => {
-                eprintln!("ERROR: {e:#}");
-                std::process::exit(1)
-            }
-        }
-        return;
-    }
-    if let Some(src) = value("--sdk-only") {
-        let r = Reporter::new(None, Arc::new(AtomicBool::new(false)), true);
-        match pipeline::sdk_only(
-            &r,
-            &std::path::absolute(&src).unwrap_or(src),
-            has("--accept-license"),
-        ) {
-            Ok(s) => println!("{s}"),
-            Err(e) => {
-                eprintln!("ERROR: {e:#}");
-                std::process::exit(1)
-            }
-        }
-        return;
-    }
-    if cli {
-        let Some(dir) = value("--dir") else {
-            eprintln!("--dir is needed.\n\n{HELP}");
-            std::process::exit(2)
-        };
-        let game = match (value("--iso"), value("--game-dir")) {
-            (Some(i), _) => GameSource::Iso(i),
-            (_, Some(g)) => GameSource::Folder(g),
-            _ => GameSource::None,
-        };
-        let dir = std::path::absolute(&dir).unwrap_or(dir);
-        let o = Options {
-            update: has("--update") || pipeline::is_install_folder(&dir),
-            dir,
-            game,
-            desktop_shortcut: !has("--no-shortcut") && !has("--no-integration"),
-            integrate: !has("--no-integration"),
-            accept_license: has("--accept-license"),
-            force: has("--force"),
-            fetch_source: !has("--no-download"),
-        };
-        if let Err(e) = pipeline::validate(&o) {
-            eprintln!("{e:#}");
-            std::process::exit(2)
-        }
-        let r = Reporter::new(None, Arc::new(AtomicBool::new(false)), true);
-        match pipeline::run_all(&r, &o) {
-            Ok(s) => {
-                r.log(s);
-                r.close_log();
-            }
-            Err(e) => {
-                r.log(format!("ERROR: {e:#}"));
-                r.close_log();
-                std::process::exit(1)
-            }
-        }
-        return;
+        std::process::exit(cli(&has, &value, values("--add")));
     }
 
-    let update = has("--update");
-    let dir = value("--dir");
+    // A disc image, game folder or package dropped onto the exe.
+    let dropped = args
+        .iter()
+        .filter(|a| !a.starts_with("--"))
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .collect();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("FNC Reborn Setup")
-            .with_inner_size([760.0, 560.0])
-            .with_min_inner_size([620.0, 460.0]),
+            .with_inner_size([660.0, 430.0])
+            .with_min_inner_size([560.0, 380.0]),
         ..Default::default()
     };
     let _ = eframe::run_native(
@@ -142,7 +73,45 @@ fn main() {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_theme(eframe::egui::Theme::Dark);
-            Ok(Box::new(gui::SetupApp::new(update, dir)))
+            Ok(Box::new(gui::SetupApp::new(dropped)))
         }),
     );
+}
+
+/// Returns the exit code.
+fn cli(
+    has: &dyn Fn(&str) -> bool,
+    value: &dyn Fn(&str) -> Option<PathBuf>,
+    packages: Vec<PathBuf>,
+) -> i32 {
+    if has("--help") || has("-h") {
+        println!("{HELP}");
+        return 0;
+    }
+    let r = Reporter::new(None, Arc::new(AtomicBool::new(false)), true);
+    let result = if let Some(src) = value("--sdk-only") {
+        pipeline::sdk_only(&r, &src, has("--accept-license"))
+    } else {
+        let Some(dir) = value("--dir") else {
+            eprintln!("--dir is needed.\n\n{HELP}");
+            return 2;
+        };
+        let o = Options {
+            dir,
+            game: value("--game").map_or(GameSource::None, GameSource::from_path),
+            packages,
+            desktop_shortcut: !has("--no-shortcut"),
+            integrate: !has("--no-integration"),
+            accept_license: has("--accept-license"),
+        };
+        if let Err(e) = pipeline::validate(&o) {
+            eprintln!("{e:#}");
+            return 2;
+        }
+        pipeline::run_all(&r, &o)
+    };
+    let code = i32::from(result.is_err());
+    r.log(result.unwrap_or_else(|e| format!("ERROR: {e:#}")));
+    r.close_log();
+    code
 }

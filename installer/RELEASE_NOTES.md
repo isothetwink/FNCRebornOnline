@@ -12,13 +12,9 @@ The first release of FNC Reborn, a native Windows port of Fight Night Champion
 
 ## Install or update
 
-1. Download **FNCReborn-Setup.exe** below and run it.
-2. New install: choose your Fight Night Champion (Xbox 360) disc image (.iso)
-   or game folder and an install folder, then press **Install**.
-   Update: choose your FNC Reborn folder and press **Update**. Only what
-   changed is rebuilt; your saves and settings are kept.
+Run **FNCReborn-Setup.exe**. To install, choose your Fight Night Champion
+(Xbox 360) `.iso` or `default.xex` and press **Install**. To update, press
+**Update**; your saves and settings are kept.
 
-Setup downloads everything else it needs (about 2.5 GB of build tools, kept
-in the install folder; no Visual Studio needed). The first build takes 15-60
-minutes depending on your CPU. Avoid installing inside a OneDrive folder;
-syncing can break the build.
+The first build takes 15-60 minutes and needs about 15 GB of free space. Avoid
+installing inside a OneDrive folder; syncing can break the build.

@@ -4,12 +4,16 @@ on:
   push:
     paths:
       - "installer/**"
+      - "config/**"
       - "patches/**"
+      - "project/**"
       - ".github/workflows/setup-app.yml"
   pull_request:
     paths:
       - "installer/**"
+      - "config/**"
       - "patches/**"
+      - "project/**"
   workflow_dispatch:
   release:
     types: [published]
@@ -36,6 +40,9 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --release -- -D warnings
+
+      - name: Test
+        run: cargo test --release
 
       - name: Build
         run: cargo build --release

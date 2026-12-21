@@ -5,6 +5,9 @@
 // __imp__<name> is always the original.
 
 #include <rex/cvar.h>
+#ifdef FNC_TU2
+#include "fnc_dlc.h"
+#endif
 #include <rex/logging.h>
 #include <rex/ppc.h>
 
@@ -33,4 +36,33 @@ extern "C" void sub_827C6380(PPCContext& __restrict ctx, uint8_t* base) {
     }
   }
   __imp__sub_827C6380(ctx, base);
+}
+
+REXCVAR_DEFINE_BOOL(fnc_unlock_all, false, "Game",
+                    "Unlock all local boxers, costumes and venues in the selection menus.");
+
+// IsCharacterLocked and the roster attribute reader both query this
+// tri-state field. Only promote locked entries. Leave missing IDs (-1)
+// alone so a missing asset does not become a selectable boxer.
+extern "C" void __imp__sub_82D9B338(PPCContext&, uint8_t*);
+extern "C" void sub_82D9B338(PPCContext& ctx, uint8_t* base) {
+#ifdef FNC_TU2
+  const auto id = ctx.r3.u32;
+#endif
+  __imp__sub_82D9B338(ctx, base);
+#ifdef FNC_TU2
+  // The Legends Pack registers 13 boxer records. The LAN service has no
+  // store response for them. Only enable records the game actually found.
+  if (id >= 800 && id <= 812 && fnc_dlc::legends_installed && ctx.r3.u32 == 0)
+    ctx.r3.u64 = 1;
+#endif
+  if (ctx.r3.u32 == 0 && REXCVAR_GET(fnc_unlock_all)) ctx.r3.u64 = 1;
+}
+
+// IsVenueLocked negates this query. The retail IsCostumeLocked callback
+// at 82692B18 already returns false.
+extern "C" void __imp__sub_82D952D8(PPCContext&, uint8_t*);
+extern "C" void sub_82D952D8(PPCContext& ctx, uint8_t* base) {
+  if (REXCVAR_GET(fnc_unlock_all)) ctx.r3.u64 = 1;
+  else __imp__sub_82D952D8(ctx, base);
 }

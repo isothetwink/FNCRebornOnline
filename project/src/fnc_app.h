@@ -5,13 +5,19 @@
 #pragma once
 
 #include <rex/rex_app.h>
+#include "fnc_dlc.h"
 
 namespace fnc_prof {
 void Start(const void* func_mappings);  // src/fnc_sampler.cpp
 }
 namespace rex::ui { class ImGuiDrawer; class Window; }
 namespace fnc_fps {
-void Install(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window);  // src/fnc_fps_overlay.cpp (F1 FPS, F11 windowed)
+void Install(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window);  // src/fnc_fps_overlay.cpp (FPS counter, F11 windowed)
+void SetVisible(bool on);
+bool IsVisible();
+}
+namespace fnc_menu {
+void Install(rex::ui::ImGuiDrawer* drawer, rex::ui::Window* window);  // src/fnc_menu.cpp (F1 / hold Start)
 }
 
 class FncApp : public rex::ReXApp {
@@ -29,7 +35,9 @@ class FncApp : public rex::ReXApp {
   // void OnPostInitLogging() override {}
   // void OnPreSetup(rex::RuntimeConfig& config) override {}
   // void OnLoadXexImage(std::string& xex_image) override {}
-  // void OnPostLoadXexImage() override {}
+  void OnPostLoadXexImage() override {
+    fnc_dlc::Import(runtime(), game_data_root());
+  }
   void OnPostSetup() override {
     // Crash reporter; the sampling profiler only runs when a "profile_on" file sits next to
     // FNCReborn.exe.
@@ -38,6 +46,7 @@ class FncApp : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     if (window()) window()->SetTitle("FNC Reborn");
     fnc_fps::Install(drawer, window());
+    fnc_menu::Install(drawer, window());
   }
   // std::unique_ptr<rex::ui::ImGuiDialog> CreateAchievementsOverlay() override;
   // std::unique_ptr<rex::ui::AchievementNotificationDialog>

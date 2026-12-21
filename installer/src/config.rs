@@ -1,13 +1,8 @@
 //! Fixed settings: where things are downloaded from and what they must hash to.
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const REPO_URL: &str = "https://github.com/whompay/FNCReborn.git";
-pub const REPO_PAGE: &str = "https://github.com/whompay/FNCReborn";
-pub const BRANCH: &str = "main";
 
 pub const SDK_REPO: &str = "https://github.com/rexglue/rexglue-sdk.git";
-/// Used when the downloaded source does not name an SDK commit itself.
-pub const SDK_COMMIT_FALLBACK: &str = "c94f5ebdcb3c9d1a460ca48e04f9758448f8d518";
 
 /// SHA-1 of the disc version the hooks are made for: Fight Night Champion (USA, Europe).
 pub const KNOWN_XEX_SHA1: &str = "498796AF783F0D598BBDA166B6BC8D518EDF8428";
@@ -20,11 +15,11 @@ pub const LLVM_VERSION: &str = "19.1.5";
 pub const XWIN_CRT_VERSION: &str = "14.44.17.14";
 pub const XWIN_SDK_VERSION: &str = "10.0.26100";
 
-/// A first install: build tools (about 2.5 GB), the game files (about 6 GB)
-/// and the build.
-pub const NEEDED_FREE_GB: u64 = 25;
-/// Below this Setup stops before downloading anything.
-pub const MIN_FREE_GB: u64 = 12;
+/// Free space for each part of an install, in GB: compiling the game, the
+/// build tools with the SDK (while unpacking), and the game files.
+pub const BUILD_GB: u64 = 2;
+pub const TOOLS_GB: u64 = 6;
+pub const GAME_GB: u64 = 6;
 
 #[derive(Clone, Copy)]
 pub enum Archive {

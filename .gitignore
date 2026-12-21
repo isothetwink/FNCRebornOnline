@@ -20,3 +20,9 @@ installer/target/
 
 # Written by the recompiler next to the manifest
 config/generated/
+
+# The player's own title update and DLC packages
+/dlc/
+
+# Built from installer/ and attached to releases, not committed
+/FNCReborn-Setup.exe

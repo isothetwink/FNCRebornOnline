@@ -20,8 +20,9 @@ driver version. Attach `dist/FNCReborn.log` and, after a crash,
   `config/fnc_manifest.toml` (recompiler configuration).
 - Changes to the SDK go in `patches/rexglue-sdk.patch`. To update it, edit the
   SDK checkout in `build/rexglue-sdk` and run
-  `git -C build/rexglue-sdk diff > patches/rexglue-sdk.patch`, then rebuild with
-  `del build\stamps\sdk` followed by `setup.bat`.
-- After changing the manifest, run `setup.bat -Clean` so the code is
-  regenerated.
+  `git -C build/rexglue-sdk diff > patches/rexglue-sdk.patch`, then run Setup.
+- Hooks that use new game addresses also need their Title Update 2 addresses in
+  `config/tu2_hooks.json`.
+- To build your changes, run `FNCReborn-Setup.exe` on the checkout: in a git
+  work folder it builds the source that is there and never overwrites it.
 - Keep comments short and factual: what a hook does and why it is needed.

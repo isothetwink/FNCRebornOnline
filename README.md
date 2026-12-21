@@ -1,12 +1,20 @@
-# FNC Reborn
+# FNC Reborn Online
 
-An unofficial native Windows port of **Fight Night Champion** (Xbox 360, 2011).
-The game's PowerPC code is statically recompiled to x86-64 with the
-[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), so it runs as a normal
-Windows program rather than under an emulator.
+Play **Fight Night Champion** on Windows with a friend over LAN, Radmin VPN
+or Tailscale. This fork of [FNC Reborn by Whompay](https://github.com/whompay/FNCReborn)
+adds Head-to-Head, Online World Championship (OWC), local leaderboards,
+Title Update 2 support and a setup program that includes this fork's source.
 
-**This repository contains no game code or data.** You build the game yourself,
-on your own PC, from your own disc.
+One player's PC hosts the online services. The **Xbox LIVE** menus connect
+to that host without an Xbox Live account or EA server. Multiplayer is
+experimental. Both players should use the same build.
+
+[Install](#install) · [Play with a friend](#play-with-a-friend) ·
+[World Championship](#world-championship) · [Troubleshooting](#troubleshooting)
+
+Setup uses the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) to
+recompile your Xbox 360 disc for Windows x86-64. You supply your own game,
+title update and DLC. This repository includes no game files.
 
 > FNC Reborn is a fan project. It is not affiliated with, endorsed by or
 > sponsored by Electronic Arts, EA Sports or Microsoft.
@@ -30,67 +38,177 @@ built on.
 - Only the disc version this port was made with is supported. Setup warns if
   your `default.xex` is different.
 
-## Easy install
+## Install
 
-Download **FNCReborn-Setup.exe** from the
-[latest release](https://github.com/whompay/FNCReborn/releases/latest), run
-it, choose your `.iso` or a folder with your game files (the one with
-`default.xex` and `databigs` in it), and press **Install**.
+You need Windows 10 or 11 (64-bit), a Direct3D 12 graphics card, your own
+Fight Night Champion (Xbox 360) and about 15 GB of free disk space (16 GB of
+RAM is recommended).
 
-Setup downloads everything it needs: clang, CMake, Ninja, Microsoft's C++
-headers and libraries, and Git if you don't have it. That is about 2.5 GB, all
-kept in the install folder, and no Visual Studio is needed. Windows only asks
-for permission if the Visual C++ runtime is missing. Setup then builds the
-game, adds the DISPLAY tab to the Settings screen and adds an FNC Reborn
-shortcut. The first build takes 15–60 minutes, depending on your CPU. You need
-about 25 GB of free disk space.
+1. Get **FNCReborn-Setup.exe** from [this fork's releases](https://github.com/isothetwink/FNCRebornOnline/releases)
+   when available. You can also download the setup artifact from a successful
+   [Setup app build](https://github.com/isothetwink/FNCRebornOnline/actions/workflows/setup-app.yml)
+   and extract the ZIP, or [build Setup yourself](installer/README.md).
+2. Close the game, run Setup and choose your Xbox 360 `.iso` or the
+   `default.xex` in your extracted game folder.
+3. Choose an install folder, press **Install**, then **Play**. The first build
+   takes about 15–60 minutes and downloads about 2.5 GB of tools. You don't
+   need Visual Studio to install the game.
 
-To update, run Setup again or use the **Update FNC Reborn** shortcut. Only
-what changed is rebuilt, and your saves and settings are kept.
+**Updating an existing install** — Run the latest Setup from this fork,
+select the existing folder and press **Update**. Setup preserves saves and
+settings, checks how much additional space it needs and rebuilds changed
+files. It leaves source in a Git working folder alone. Developers should
+pull changes with Git before rebuilding.
 
-## Requirements (manual build with setup.bat)
+Use the **FNC Reborn Setup** shortcut to reopen Setup for optional content.
 
-- Your own Fight Night Champion (Xbox 360) disc, dumped to an `.iso` file.
-- Windows 10 or 11 (64-bit) and a GPU with Direct3D 12 support.
-- [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/)
-  (Community or Build Tools, both free) with the **Desktop development with
-  C++** workload and these individual components:
-  - C++ Clang Compiler for Windows
-  - C++ CMake tools for Windows
-- [Git for Windows](https://git-scm.com/download/win).
-- Optional: [Python 3](https://www.python.org/downloads/), for the DISPLAY tab
-  in the Settings screen. Without it the game works the same; the settings are
-  then only in `dist\FNCReborn.toml`.
-- About 25 GB of free disk space and 16 GB of RAM. The first build takes
-  30–90 minutes depending on your CPU.
+### Title Update 2 and DLC (optional)
 
-## Building manually
+Press **Add title update or DLC...** in Setup and select your own Xbox 360
+package files, all at once if you like. Setup recognises each one. Keep the
+DLC packages' original 42-character names.
 
-1. Download this repository to a short path, for example `C:\FNCReborn`.
-2. Run `setup.bat`.
-3. Select your Fight Night Champion `.iso` when asked.
-
-When it finishes, the game is in the `dist` folder. If a step fails, fix the
-cause and run `setup.bat` again; finished steps are skipped. See
-[docs/BUILDING.md](docs/BUILDING.md) for what each step does and for
-troubleshooting.
+- With Title Update 2 (for the US/EU disc), Setup also builds
+  `dist\FNCReborn-TU2.exe`. The shortcuts and **Play** then start that one. It
+  shares its saves and settings with `dist\FNCReborn.exe`.
+- The game imports DLC when it starts.
+- For LAN play, both players need the same version and matching DLC.
+- **Bare Knuckles** (F1 → Extras) needs Title Update 2 and the Legends Pack. On
+  a LAN, both players must set it the same before searching.
 
 ## Playing
 
-Run `dist\FNCReborn.exe`. An Xbox controller works as on the console.
+Use the **FNC Reborn** shortcut. An Xbox controller works as on the console.
 
 | Key / button | Effect |
 |---|---|
 | Back (View on newer controllers) or F2 | Switch between the TV camera and a camera behind your boxer |
+| F1, or hold Start for a moment | Options menu |
 | F11 | Fullscreen / window |
-| F1 | Frame rate counter |
 
 Saves are stored in `Documents\FNCReborn`.
 
-### Settings
+### Options menu
+
+Press **F1** or hold **Start** on the controller to open the options menu over
+the game. Up/Down select, Left/Right change, A or Enter chooses, B or Esc
+closes; the mouse works too. It has the display settings, the frame rate
+counter, behind-the-boxer and first-person cameras, and LAN play. Changes are saved to
+`dist\FNCReborn.toml` at once; the ones marked `*` take effect the next time
+you start the game. A short press of Start still reaches the game as usual.
+
+**Extras → Unlock All** lets you select local boxers, costumes and venues
+without editing your progress. Leave and reopen the selection screen after
+changing it. This setting does not install extra content.
+
+## Play with a friend
+
+1. Connect both PCs to the same LAN or VPN. Allow the game through Windows
+   Firewall on the trusted network. Use matching versions and DLC.
+2. Open **F1 → LAN Play** on both PCs and leave **LAN play** on. For a fixed
+   host, set **EA server** to **This PC** on the host and **Another PC** on
+   the other machine. Start the host first.
+3. If discovery fails, enter the other player's LAN or VPN address under
+   **Other PCs** on each PC. Check the address shown on each machine.
+   If automatic selection picks the wrong adapter, enter **your own** VPN
+   address in **Use address** and restart the game.
+4. For a roster fight, both players choose **Xbox LIVE → Fight Now →
+   Head-to-Head → Ranked Quick Match** and the same weight class. For created
+   boxers, follow [World Championship](#world-championship) instead.
+5. If searches never pair, compare **EA server in use**, Legends Pack
+   availability and **F1 → Extras → Bare Knuckles**. Cancel and search again
+   after changing settings. Use Head-to-Head for Legends Pack boxers.
+
+### Hosting and records
+
+**EA server** in the options menu sets which PC runs the stand-in:
+**Automatic** (the default) uses one already running on your network and
+otherwise runs it on this PC, so the first PC to go online runs it; **This PC**
+always runs it here; **Another PC** only uses one found on your network or at
+**Other PCs**. **EA server in use** shows the one this copy is using. The PC
+that runs it keeps each player's EA settings in `FNCReborn_ea_users.txt` in
+its game folder.
+
+## World Championship
+
+1. Open **Xbox LIVE → World Championship** on both copies.
+2. Press **X** in the hub to create or select a boxer. Confirm **Continue**
+   to use the separate, leveled version of the boxer for this mode.
+3. Pick the same weight class on both copies and select **Fight** on each.
+   Head-to-Head and World Championship have separate matchmaking queues.
+
+The game stores the boxer locally. The LAN server stores the selected boxer
+ID for each division and the online boxer data for each player. Keep the
+same host and LAN identities across sessions. For two installs in sibling
+directories, launch both with `--fnc_lan_shared_profiles=true` to keep
+`FNCReborn_ea_users.txt` in their common parent regardless of who hosts.
+Keep the two local save directories separate.
+
+**F1 → LAN Play → OWC records** shows wins, losses, draws and KOs on the
+server PC or a copy sharing its records file. Click the row or use left
+and right to cycle players. Reopen F1 to refresh. Records belong to each
+LAN player and division, even after replacing a boxer. The first decisive
+winner becomes the LAN champion. A challenger takes that title by beating
+the champion. Throwing in the towel counts as a loss.
+
+**Fight Now → Leaderboards** shows these LAN records in the game's own table:
+Head-to-Head, then World Championship by division (Heavyweight, Light
+Heavyweight, Middleweight). Each board lists rank, boxer, wins, losses, draws,
+points (3 a win, 1 a draw) and KOs, highest wins first. Head-to-Head records
+are kept by the stand-in from every finished two-player Head-to-Head fight.
+
+This is a local record book. The game's original hub can still show 0–0,
+boxer level 0/99 and no world rank. Monthly awards and EA belts are
+unavailable. Both created boxers have appeared in
+a live bout. A face rendered black in one test and another run crashed
+during the intro. A full ten-round decision has not been verified.
+
+### XP and stat editor
+
+The LAN server awards 500 XP for winning, 600 total for a KO, 300 for a
+draw and 150 for a completed loss. Throwing in the towel awards the
+opponent 500 and gives the forfeiting player zero. Return to the OWC hub to synchronize. Spend XP under **My Boxer →
+Boxer Growth**. Select **Apply changes and continue** to keep purchases.
+
+Open **F1 → LAN Play → OWC stat editor** at the OWC hub. Choose the
+division and use left/right or click a row to adjust it. Available XP
+moves in steps of 1,000. **Add 100,000 XP** and **Max all skills** are
+shortcuts. Choose **Apply changes** to save. Reopen Boxer Growth to see
+the updated values. Direct skill edits cost no XP. The normal skill budget
+is 220. Maxing all 17 skills sets 340 levels and can prevent additional
+normal purchases. Use the editor to lower levels again.
+
+Keep the local `FNCReborn_owc_<player ID>.txt` with your LAN identity
+and game saves. It tracks the balance, last credited total and skills
+per division. The host file keeps lifetime earnings. Use matching builds
+on both players and keep the same server across sessions.
+
+**Athleticism boosts** lets you choose Game Default, None, Bronze (+2),
+Silver (+4) or Gold (+6) for strength, speed, endurance, conditioning,
+toughness and reflexes. **Equip all gold** sets all six at once.
+**Max athleticism** sets each rating to 100, so turn it off to see boost
+gains. Select **Apply changes** and reopen Boxer Growth. For the original
+ratings, turn Max off, select **Use game defaults** and apply.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Setup stops | Check `build\setup.log`, fix the reported problem and retry. Setup skips completed steps. |
+| The host is missing | Check **Other PCs** and **Use address**. The default discovery port is UDP 14350. The host also uses TCP 14350. |
+| The fight won't connect | Check UDP 1000 and 3659 between players on the LAN or VPN. |
+| The game hangs | Create an empty file named `dump_stacks` without an extension beside the running executable. The game writes `FNCReborn_stacks.txt` and removes the trigger file. |
+
+**Testing status.** Two copies on one PC have reached Round 1 in
+Head-to-Head and a live OWC bout. Use separate save folders. The second
+copy uses separate ports, including UDP 3660 for the tunnel. Only the
+foreground copy takes controller input. A full remote match and the
+latest rematch fix for the host leaving first still need confirmation.
+
+## Configuration
 
 Most settings are in the game's Settings screen under **DISPLAY**. Everything
-is also in `dist\FNCReborn.toml` (setup creates it once and never overwrites
+is also in `dist\FNCReborn.toml` (Setup creates it once and never overwrites
 it). The useful ones:
 
 | Setting | Effect |
@@ -104,6 +222,15 @@ it). The useful ones:
 | `fnc_tp_smooth` | How smoothly that camera follows (`0` rigid to `0.95` very floaty) |
 | `fnc_view_boxer` | Set to `1` if that camera follows your opponent instead of you |
 | `fnc_view_first_person` | `true` turns that camera into a first-person view |
+| `fnc_show_fps` | Frame rate counter in the top-left corner |
+| `fnc_unlock_all` | Unlock boxers, costumes and venues in selection menus (off by default) |
+| `fnc_bare_knuckles` | Bare Knuckles for TU2 with the Legends Pack |
+| `fnc_lan_play` | LAN play through the Xbox LIVE menus (`true` by default) |
+| `fnc_lan_name` | Your name for other LAN players (empty: your profile's name) |
+| `fnc_lan_peers` | Extra addresses to look for games at, comma separated |
+| `fnc_lan_address` | This PC's address to give out (empty: picked automatically) |
+| `fnc_lan_discovery_port` | Port used to find games (UDP) and to reach the EA stand-in (TCP) (`14350`) |
+| `fnc_lan_ea_server` | Which PC runs the stand-in for EA's online service: `auto` (default), `this_pc` or `other_pc` |
 
 ## How it works
 
@@ -118,13 +245,18 @@ input. This repository adds the Fight Night Champion-specific parts:
 | `project/src/fnc_hooks.cpp` | Frame rate unlock |
 | `project/src/player_camera.cpp` | The camera behind your boxer |
 | `project/src/fnc_settings_menu.cpp` | Values for the DISPLAY tab |
-| `project/src/fnc_fps_overlay.cpp` | F1 frame rate counter, F11 fullscreen |
+| `project/src/fnc_fps_overlay.cpp` | Frame rate counter, F11 fullscreen |
+| `project/src/fnc_menu.cpp` | Options menu (F1 / hold Start) |
+| `project/src/fnc_lan.cpp` | LAN play: Xbox LIVE sessions, addresses and QoS over the local network |
+| `project/src/fnc_blaze.cpp` | LAN play: a stand-in for EA's online service (Blaze), run by one PC for the network (in progress) |
+| `project/src/fnc_dlc.h` | Local Marketplace package import |
+| `project/src/fnc_bare_knuckles.inl` | TU2 Bare Knuckles mode |
+| `project/src/fnc_config.cpp` | Saving settings to `FNCReborn.toml` |
 | `project/src/fnc_sampler.cpp` | Crash reports and an optional profiler |
 | `patches/rexglue-sdk.patch` | Changes to the SDK that the game needs |
-| `installer` | FNC Reborn Setup (the one-click installer) |
+| `installer` | The source of FNCReborn-Setup.exe, which also builds the Title Update 2 version |
 | `tools/xiso_extract` | Xbox disc image (XDVDFS) extractor |
-| `tools/display_tab` | Adds the DISPLAY tab to your copy of the game's Settings screen |
-| `scripts/setup.ps1` | The build script behind `setup.bat` |
+| `tools/display_tab` | Python version of Setup's DISPLAY tab step, for development |
 
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) explains the individual fixes.
 
