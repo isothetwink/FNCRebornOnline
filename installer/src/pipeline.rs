@@ -159,6 +159,7 @@ fn space_needed_gb(dir: &Path) -> u64 {
 /// Returns a summary line for the end.
 pub fn run_all(r: &Reporter, o: &Options) -> Result<String> {
     let dir = o.dir.clone();
+    crate::update::check_local(&dir)?;
     fs::create_dir_all(&dir).with_context(|| format!("could not create {}", dir.display()))?;
     fs::create_dir_all(dir.join("build"))?;
     r.open_log(&dir.join("build").join("setup.log"));
@@ -193,8 +194,12 @@ pub fn run_all(r: &Reporter, o: &Options) -> Result<String> {
     tu2::add_packages(r, &dir, &o.packages)?;
     build_game(r, &tc, o, &dir)?;
     finish(r, o, &dir);
+    fsx::write_text(
+        &dir.join("build/stamps/setup-complete"),
+        config::APP_VERSION,
+    )?;
     Ok(if update {
-        "FNC Reborn is up to date."
+        "FNC Reborn update or repair completed."
     } else {
         "FNC Reborn is installed."
     }

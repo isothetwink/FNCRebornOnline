@@ -14,6 +14,7 @@ mod report;
 mod source;
 mod tools;
 mod tu2;
+mod update;
 
 use pipeline::{GameSource, Options};
 use report::Reporter;
@@ -54,10 +55,11 @@ fn main() {
         std::process::exit(cli(&has, &value, values("--add")));
     }
 
+    let resume = has("--resume-update");
     // A disc image, game folder or package dropped onto the exe.
     let dropped = args
         .iter()
-        .filter(|a| !a.starts_with("--"))
+        .filter(|a| !resume && !a.starts_with("--"))
         .map(PathBuf::from)
         .filter(|p| p.exists())
         .collect();
@@ -73,7 +75,17 @@ fn main() {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_theme(eframe::egui::Theme::Dark);
-            Ok(Box::new(gui::SetupApp::new(dropped)))
+            let mut app = gui::SetupApp::new(dropped);
+            if resume && let Some(dir) = value("--dir") {
+                app.resume(
+                    &cc.egui_ctx,
+                    dir,
+                    value("--game"),
+                    values("--add"),
+                    has("--accept-license"),
+                );
+            }
+            Ok(Box::new(app))
         }),
     );
 }

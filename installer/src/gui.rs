@@ -93,7 +93,24 @@ impl SetupApp {
         }
     }
 
-    fn start(&mut self, ctx: &egui::Context) {
+    pub fn resume(
+        &mut self,
+        ctx: &egui::Context,
+        dir: PathBuf,
+        game: Option<PathBuf>,
+        packages: Vec<PathBuf>,
+        accept: bool,
+    ) {
+        self.set_dir(dir);
+        self.packages = packages;
+        self.accept = accept;
+        if let Some(p) = game {
+            self.source = p.to_string_lossy().into_owned();
+        }
+        self.start(ctx, false);
+    }
+
+    fn start(&mut self, ctx: &egui::Context, online: bool) {
         let o = self.options();
         if !o.accept_license {
             self.error = Some("Tick the box to accept Microsoft's license terms first.".into());
@@ -114,7 +131,22 @@ impl SetupApp {
         let reporter = Reporter::new(Some(tx), self.cancel.clone(), false);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let res = pipeline::run_all(&reporter, &o).map_err(|e| {
+            let result = (|| -> anyhow::Result<String> {
+                if online {
+                    use crate::update::Action;
+                    match crate::update::handoff(&reporter, &o)? {
+                        Action::Build => {}
+                        Action::Message(text) => return Ok(text),
+                        Action::Restart => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            return Ok("Opening updated Setup".into());
+                        }
+                    }
+                }
+                reporter.check()?;
+                pipeline::run_all(&reporter, &o)
+            })();
+            let res = result.map_err(|e| {
                 let msg = format!("{e:#}");
                 reporter.log(format!("ERROR: {msg}"));
                 msg
@@ -186,13 +218,14 @@ impl eframe::App for SetupApp {
         }
         let dir = self.dir();
         let installed = pipeline::game_exe(&dir).exists();
+        let checkout = crate::update::checkout(&dir);
         let has_game = dir.join("dist/game/default.xex").is_file();
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.add_space(6.0);
-            ui.heading(RichText::new("FNC Reborn").size(26.0).strong());
+            ui.heading(RichText::new(format!("FNC Reborn Online {}",config::APP_VERSION)).size(26.0).strong());
             ui.label(
-                RichText::new(if installed {
-                    "FNC Reborn is in the folder below. Update it to this version; your saves and settings are kept."
+                RichText::new(if checkout { "Git checkout. Update checks GitHub and downloads only. Build local uses your source." } else if installed {
+                    "Update checks GitHub for the latest release. Repair uses this copy of Setup."
                 } else {
                     "Builds the game on this PC from your own copy of Fight Night Champion."
                 })
@@ -290,8 +323,12 @@ impl eframe::App for SetupApp {
                         self.status = "Cancelling...".into();
                     }
                 } else {
-                    if ui.add(big(if installed { "Update" } else { "Install" })).clicked() {
-                        self.start(&ctx);
+                    if installed && ui.add(big("Update")).clicked() {
+                        self.start(&ctx,true);
+                    }
+                    let local=if !installed {"Install"} else if checkout {"Build local"} else {"Repair"};
+                    if ui.add(big(local)).clicked(){
+                        self.start(&ctx,false);
                     }
                     if installed && ui.add(big("Play")).clicked() {
                         match platform::launch_game(&dir) {

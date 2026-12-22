@@ -39,6 +39,18 @@ FNCReborn-Setup --cli --dir <folder> [--game <.iso, default.xex or folder>]
 FNCReborn-Setup --sdk-only <source folder> --accept-license
 ```
 
+## GitHub updates
+
+The GUI's Update button reads the latest published stable release of
+`isothetwink/FNCRebornOnline`. Bump the Cargo package version for each release
+and tag the matching commit `vX.Y.Z`. Attach `FNCReborn-Setup.exe` or
+`FNCRebornOnline-vX.Y.Z-Windows-x64.zip` containing that file at the root.
+Setup verifies GitHub's SHA-256 asset digest before using either format.
+Repair, fresh installs and CLI builds use the local bundle.
+
+Run `cargo test --release live_release -- --ignored` to download and validate
+the public release without launching it.
+
 ## Building
 
 ```

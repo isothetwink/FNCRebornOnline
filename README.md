@@ -54,11 +54,23 @@ RAM is recommended).
    takes about 15–60 minutes and downloads about 2.5 GB of tools. You don't
    need Visual Studio to install the game.
 
-**Updating an existing install** — Run the latest Setup from this fork,
-select the existing folder and press **Update**. Setup preserves saves and
-settings, checks how much additional space it needs and rebuilds changed
-files. It leaves source in a Git working folder alone. Developers should
-pull changes with Git before rebuilding.
+### Updating an existing install
+
+If you have Setup 1.1.0, download Setup 1.1.1 or later once from
+[this fork's releases](https://github.com/isothetwink/FNCRebornOnline/releases/latest)
+when available. Close the game, open the new Setup and select your existing
+folder. Use **Repair** to install the bundled version and refresh the shortcut.
+
+After that, open **FNC Reborn Setup** and press **Update**. Setup checks
+the latest stable GitHub release, verifies the download against GitHub's
+SHA-256 digest, then opens the new Setup to finish the upgrade. Your folder,
+selected packages, saves and settings carry over. **Repair** skips the
+GitHub check and uses the bundled source. Missing build tools still need a
+network connection.
+
+In a development checkout, **Update** only downloads newer Setup versions
+to `build/updates`. Use Git to update the source and **Build local** to
+rebuild your checkout.
 
 Use the **FNC Reborn Setup** shortcut to reopen Setup for optional content.
 
